@@ -49,7 +49,9 @@ $env:CARGO_PROFILE_RELEASE_LTO = 'thin'
 $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '16'
 Push-Location $buildRoot
 try {
-    & cargo +1.95.0 build -p easytier-material-native --target $target --release
+    # Nightly uses the selected rustup toolchain or its archived directory pin.
+    $toolchainArgs = if ($Channel -ne 'nightly') { '+1.95.0' }
+    & cargo @toolchainArgs build -p easytier-material-native --target $target --release
     if ($LASTEXITCODE -ne 0) { throw 'Native build failed' }
     $destination = if ($Channel -ne 'stable') {
         Join-Path $PSScriptRoot "dist/$Channel-libs/$abi"

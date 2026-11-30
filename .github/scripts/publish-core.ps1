@@ -38,6 +38,7 @@ try {
     }
     $lockHashes = @()
     $buildCommit = $null
+    $nightlyRust = ''
     $packages = foreach ($entry in @(
         @{ Architecture = 'aarch64'; Abi = 'arm64-v8a' },
         @{ Architecture = 'armv7'; Abi = 'armeabi-v7a' },
@@ -57,6 +58,11 @@ try {
             if ($revision -ne $env:ADAPTER_REVISION) { throw 'Built adapter code differs from the current adapter source' }
         }
         if ($info.adapterCommit -ne $buildCommit) { throw 'Architectures were built from different adapter commits' }
+        if ($Channel -eq 'nightly') {
+            if ($info.rustToolchain -notmatch '^\d+\.\d+\.\d+$') { throw 'Missing Nightly Rust version in build artifact' }
+            if ($nightlyRust -and $nightlyRust -ne $info.rustToolchain) { throw 'Architectures used different Rust compilers' }
+            $nightlyRust = $info.rustToolchain
+        }
         if ($info.adapterBuild -and $info.adapterBuild -ne $adapterBuild) { throw 'Adapter build number mismatch' }
         if ((Get-FileHash $library -Algorithm SHA256).Hash.ToLowerInvariant() -ne $info.sha256) { throw 'Build artifact hash mismatch' }
         $lockHash = (Get-FileHash "$artifact/Cargo.lock" -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -77,6 +83,13 @@ try {
     }
     if (@($lockHashes | Select-Object -Unique).Count -ne 1) { throw 'Architectures were built with different dependency locks' }
     Copy-Item "ci-artifacts/jni-$Channel-aarch64/Cargo.lock" "$workspace/Cargo.lock"
+    if ($nightlyRust) {
+        $pin = "$workspace/rust-toolchain.toml"
+        $config = Get-Content -Raw $pin
+        $channelLine = '(?m)^channel\s*=\s*"[^"]+"'
+        if ($config -notmatch $channelLine) { throw 'Cannot pin Nightly source archive toolchain' }
+        ($config -replace $channelLine, ('channel = "' + $nightlyRust + '"')) | Set-Content -NoNewline $pin
+    }
 
     $source = "dist/EasyTier-Android-$version-source.zip"
     python3 .github/scripts/archive-source.py $source "easytier-android-$version/"
@@ -116,7 +129,7 @@ $routingNote
         if ($LASTEXITCODE) { throw 'Current update catalog lookup failed' }
         $previous = Join-Path $env:RUNNER_TEMP "previous-$Channel.json"
         [IO.File]::WriteAllBytes($previous, [Convert]::FromBase64String($current.content))
-        ./publish-catalog.ps1 -Channel $Channel -Version $version -CoreVersion $sourceVersion -UpstreamCommit $env:CORE_COMMIT -AdapterRevision $env:ADAPTER_REVISION -MinAppVersionCode 13 -HistoryLimit 20 -PreviousCatalog $previous -NotesFile $notes -SigningDirectory $signing -Repository $env:GITHUB_REPOSITORY
+        ./publish-catalog.ps1 -Channel $Channel -Version $version -CoreVersion $sourceVersion -RustToolchain $nightlyRust -UpstreamCommit $env:CORE_COMMIT -AdapterRevision $env:ADAPTER_REVISION -MinAppVersionCode 13 -HistoryLimit 20 -PreviousCatalog $previous -NotesFile $notes -SigningDirectory $signing -Repository $env:GITHUB_REPOSITORY
         $request = Join-Path $env:RUNNER_TEMP 'catalog-request.json'
         @{
             message = "Publish verified $Channel core $version"

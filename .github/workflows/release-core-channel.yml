@@ -33,6 +33,7 @@ jobs:
       reference: ${{ steps.check.outputs.reference }}
       adapter_build: ${{ steps.check.outputs.adapter_build }}
       previous_version: ${{ steps.check.outputs.previous_version }}
+      previous_rust: ${{ steps.check.outputs.previous_rust }}
       revision: ${{ steps.check.outputs.revision }}
     steps:
       - uses: actions/checkout@v4
@@ -55,6 +56,7 @@ jobs:
       architecture: all
       upstream_ref: ${{ needs.check.outputs.commit }}
       previous_version: ${{ needs.check.outputs.previous_version }}
+      previous_rust: ${{ needs.check.outputs.previous_rust }}
 
   test:
     needs: [check, build]

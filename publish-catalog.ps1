@@ -12,6 +12,7 @@ param(
     [string]$PreviousCatalog = '',
     [int]$MinAppVersionCode = 0,
     [string]$AdapterRevision = '',
+    [string]$RustToolchain = '',
     [int]$HistoryLimit = 0,
     [switch]$Empty
 )
@@ -46,6 +47,7 @@ if (!$Empty) {
         adapterRevision = $AdapterRevision
         assets = $assets
     }
+    if ($RustToolchain) { $release.rustToolchain = $RustToolchain }
     $releases = @($release)
     if (!$PreviousCatalog) { $PreviousCatalog = Join-Path $PSScriptRoot "updates/$Channel.json" }
     if (Test-Path -LiteralPath $PreviousCatalog) {
