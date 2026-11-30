@@ -22,10 +22,8 @@ class ProbeInstrumentation : Instrumentation() {
         return android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptors[0]).bufferedReader().use { reader ->
             android.os.ParcelFileDescriptor.AutoCloseOutputStream(descriptors[1]).use { writer ->
                 writer.write(input.toByteArray(Charsets.UTF_8))
-                writer.flush()
-                // Keep netcat's send side open until the peer returns its response.
-                reader.readText()
             }
+            reader.readText()
         }
     }
 
@@ -92,8 +90,11 @@ class ProbeInstrumentation : Instrumentation() {
                 var exitIp = ""
                 repeat(checkCount) {
                     if (arguments.getString("exitEmulator") == "true") {
-                        val response = exchangeOverShell("toybox nc -w 5 -W 10 -q 10 198.18.0.1 21130", "GET /exit-probe.txt HTTP/1.0\r\n\r\n")
-                        check(response.endsWith("exit-proxy-ok\n")) { "Exit-node packet forwarding failed, response=${response.take(250)}" }
+                        // Stable excludes the application UID from the VPN. Probe as the shell UID.
+                        val command = "env CLASSPATH=${this.context.packageCodePath} /system/bin/app_process / com.hfzy.easytier.ExitHttpProbe"
+                        val output = uiAutomation.executeShellCommand(command)
+                        val response = android.os.ParcelFileDescriptor.AutoCloseInputStream(output).bufferedReader().use { it.readText() }
+                        check(response == "exit-proxy-ok\n") { "Exit-node packet forwarding failed, response=${response.take(250)}" }
                     }
                     val channel = CoreUpdates.channel(context)
                     val catalog = CoreUpdates.readRemote(CoreCatalog.url(channel))
