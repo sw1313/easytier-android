@@ -28,6 +28,9 @@ if ($LASTEXITCODE) { throw 'Cannot read the current published catalog' }
 $envelope = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($remote.content)) | ConvertFrom-Json
 $catalog = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($envelope.payload)) | ConvertFrom-Json
 $current = $catalog.releases[0]
+if ($Channel -eq 'nightly' -and $current.adapterRevision -eq $revision) {
+    "previous_version=$($current.version)" >> $env:GITHUB_OUTPUT
+}
 $needed = $env:FORCE_CORE -eq 'true' -or $current.upstreamCommit -ne $commit -or $current.adapterRevision -ne $revision
 $adapterBuild = switch ($Channel) { custom { 6 } nightly { 5 } stable { 4 } }
 if ($Channel -eq 'stable' -and $needed) {

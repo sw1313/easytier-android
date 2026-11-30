@@ -4,22 +4,16 @@ param(
     [string]$UpstreamRef = ''
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/core-source.ps1"
 $source = if ($Channel -eq 'stable') { 'core' } else { "$Channel/core" }
-if ($UpstreamRef) {
-    if ($UpstreamRef.StartsWith('-') -or $UpstreamRef -notmatch '^[A-Za-z0-9._/-]+$') {
-        throw 'Invalid upstream reference'
-    }
-    & git -C $source fetch --depth=1 origin $UpstreamRef
-    if ($LASTEXITCODE) { throw 'Upstream fetch failed' }
-    & git -C $source checkout --detach FETCH_HEAD
-    if ($LASTEXITCODE) { throw 'Upstream checkout failed' }
-    & git -C $source submodule update --init --recursive
-    if ($LASTEXITCODE) { throw 'Upstream submodules failed' }
-}
-$commit = (& git -C $source rev-parse HEAD).Trim()
-if ($LASTEXITCODE -or $commit -notmatch '^[0-9a-f]{40}$') { throw 'Cannot identify upstream source' }
+$commit = Set-CoreSource $source $UpstreamRef
 $env:EASYTIER_UPSTREAM_COMMIT = $commit
 & ./build-native.ps1 -Channel $Channel -Architecture $Architecture
+if ($env:NIGHTLY_LOCK_SHA256 -and $Channel -eq 'nightly') {
+    if ((Get-FileHash 'nightly/Cargo.lock' -Algorithm SHA256).Hash -ne $env:NIGHTLY_LOCK_SHA256) {
+        throw 'Nightly build changed the prepared dependency lock'
+    }
+}
 $abi = @{ aarch64 = 'arm64-v8a'; armv7 = 'armeabi-v7a'; x86_64 = 'x86_64' }[$Architecture]
 $library = if ($Channel -eq 'stable') { "app/src/main/jniLibs/$abi/libeasytier_mobile.so" } else { "dist/$Channel-libs/$abi/libeasytier_mobile.so" }
 $tools = "$env:ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/windows-x86_64/bin"
