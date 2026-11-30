@@ -1,4 +1,4 @@
-"""Resolve the Android workspace once before the Nightly architecture builds."""
+"""Select the compiler and resolve one Android channel before its architecture builds."""
 
 import argparse
 import hashlib
@@ -12,9 +12,11 @@ import zipfile
 from pathlib import Path
 
 
-def restore_published_lock(workspace, version):
+def restore_published_lock(workspace, channel, version):
     if not re.fullmatch(r'[0-9A-Za-z.-]+', version):
-        raise ValueError('Invalid Nightly version')
+        raise ValueError('Invalid published core version')
+    if ('-nightly.' in version) != (channel == 'nightly') or ('-custom.' in version) != (channel == 'custom'):
+        raise ValueError('Previous core version belongs to a different channel')
     archive_name = f'EasyTier-Android-{version}-source.zip'
     with tempfile.TemporaryDirectory() as directory:
         subprocess.run([
@@ -22,7 +24,8 @@ def restore_published_lock(workspace, version):
             '--dir', directory,
         ], check=True)
         with zipfile.ZipFile(Path(directory) / archive_name) as archive:
-            data = archive.read(f'easytier-android-{version}/nightly/Cargo.lock')
+            prefix = '' if channel == 'stable' else channel + '/'
+            data = archive.read(f'easytier-android-{version}/{prefix}Cargo.lock')
     (workspace / 'Cargo.lock').write_bytes(data)
     print(f'Using tested Android dependency lock from {version}', flush=True)
 
@@ -107,12 +110,15 @@ def resolve(workspace, compiler):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--workspace', type=Path, default=Path('nightly'))
+    parser.add_argument('--channel', choices=('stable', 'nightly', 'custom'), required=True)
+    parser.add_argument('--workspace', type=Path)
     parser.add_argument('--previous-version')
     parser.add_argument('--previous-rust')
     args = parser.parse_args()
+    if args.workspace is None:
+        args.workspace = Path('.' if args.channel == 'stable' else args.channel)
     if args.previous_version:
-        restore_published_lock(args.workspace, args.previous_version)
+        restore_published_lock(args.workspace, args.channel, args.previous_version)
     required = max(map(version, source_requirements(args.workspace)))
     if args.previous_rust:
         required = max(required, version(args.previous_rust))

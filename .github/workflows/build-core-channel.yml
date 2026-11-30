@@ -1,0 +1,129 @@
+name: Build one Android core channel
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        type: string
+        default: custom
+      architecture:
+        type: string
+        default: all
+      upstream_ref:
+        type: string
+        default: ''
+      adapter_build:
+        type: string
+        default: ''
+      previous_version:
+        type: string
+        default: ''
+      previous_rust:
+        type: string
+        default: ''
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: windows-latest
+    outputs:
+      commit: ${{ steps.resolve.outputs.commit }}
+      sha256: ${{ steps.resolve.outputs.sha256 }}
+      toolchain: ${{ steps.resolve.outputs.toolchain }}
+      workspace: ${{ steps.resolve.outputs.workspace }}
+      architectures: ${{ steps.resolve.outputs.architectures }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve Android toolchain and dependencies
+        id: resolve
+        shell: pwsh
+        env:
+          CORE_CHANNEL: ${{ inputs.channel }}
+          ARCHITECTURE: ${{ inputs.architecture }}
+          CORE_UPSTREAM_REF: ${{ inputs.upstream_ref }}
+          PREVIOUS_VERSION: ${{ inputs.previous_version }}
+          PREVIOUS_RUST: ${{ inputs.previous_rust }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . ./.github/scripts/core-source.ps1
+          $workspace = Get-CoreWorkspace $env:CORE_CHANNEL
+          $source = "$workspace/core"
+          git submodule update --init --recursive -- $source
+          if ($LASTEXITCODE) { throw 'Core submodule checkout failed' }
+          $commit = Set-CoreSource $source $env:CORE_UPSTREAM_REF
+          $arguments = @('--channel', $env:CORE_CHANNEL)
+          if ($env:PREVIOUS_VERSION) { $arguments += '--previous-version', $env:PREVIOUS_VERSION }
+          if ($env:PREVIOUS_RUST) { $arguments += '--previous-rust', $env:PREVIOUS_RUST }
+          python .github/scripts/resolve-core-lock.py @arguments
+          if ($LASTEXITCODE) { throw 'Android dependency resolution failed' }
+          $architectures = if ($env:ARCHITECTURE -eq 'all') { @('aarch64', 'armv7', 'x86_64') } else { @($env:ARCHITECTURE) }
+          'architectures=' + (ConvertTo-Json -InputObject @($architectures) -Compress) >> $env:GITHUB_OUTPUT
+          "workspace=$workspace" >> $env:GITHUB_OUTPUT
+          "commit=$commit" >> $env:GITHUB_OUTPUT
+          "sha256=$((Get-FileHash "$workspace/Cargo.lock" -Algorithm SHA256).Hash)" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.channel }}-dependency-lock-${{ steps.resolve.outputs.sha256 }}
+          path: ${{ steps.resolve.outputs.workspace }}/Cargo.lock
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  build:
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: ${{ fromJSON(needs.prepare.outputs.architectures) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Use prepared channel dependency lock
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.channel }}-dependency-lock-${{ needs.prepare.outputs.sha256 }}
+          path: ${{ needs.prepare.outputs.workspace }}
+      - name: Install exact Rust toolchain and Android targets
+        shell: pwsh
+        env:
+          COMPILER: ${{ needs.prepare.outputs.toolchain }}
+        run: rustup toolchain install $env:COMPILER --profile minimal --no-self-update --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android NDK
+        shell: pwsh
+        run: |
+          & "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" 'ndk;29.0.14206865'
+          if ($LASTEXITCODE) { throw 'Android NDK installation failed' }
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ needs.prepare.outputs.workspace }} -> target
+          key: ${{ inputs.channel }}-${{ matrix.architecture }}-ndk29-workspace-v1-rust${{ needs.prepare.outputs.toolchain }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+      - name: Compile and inspect JNI library
+        shell: pwsh
+        env:
+          CARGO_BUILD_JOBS: '2'
+          CORE_CHANNEL: ${{ inputs.channel }}
+          CORE_ARCHITECTURE: ${{ matrix.architecture }}
+          CORE_UPSTREAM_REF: ${{ needs.prepare.outputs.commit }}
+          CORE_LOCK_SHA256: ${{ needs.prepare.outputs.sha256 }}
+          CORE_RUST_TOOLCHAIN: ${{ needs.prepare.outputs.toolchain }}
+          EASYTIER_ADAPTER_BUILD: ${{ inputs.adapter_build }}
+        run: ./.github/scripts/build-core.ps1 -Channel $env:CORE_CHANNEL -Architecture $env:CORE_ARCHITECTURE -UpstreamRef $env:CORE_UPSTREAM_REF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jni-${{ inputs.channel }}-${{ matrix.architecture }}
+          path: ci-artifacts/${{ inputs.channel }}/${{ matrix.architecture }}/
+          if-no-files-found: error
+          retention-days: 3

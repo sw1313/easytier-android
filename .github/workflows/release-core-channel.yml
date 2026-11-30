@@ -80,6 +80,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build test application
         run: bash gradlew :app:assembleDebug :app:assembleDebugAndroidTest -Pabi=x86_64
+      - name: Set up protoc for Custom reference peer builds
+        if: inputs.channel == 'custom'
+        uses: arduino/setup-protoc@v3
+        with:
+          version: '35.1'
+          repo-token: ${{ github.token }}
       - name: Prepare loopback exit peer
         env:
           GH_TOKEN: ${{ github.token }}

@@ -22,6 +22,7 @@ on:
     paths:
       - '.github/workflows/release-core*.yml'
       - '.github/workflows/build-core.yml'
+      - '.github/workflows/build-core-channel.yml'
       - '.github/scripts/**'
       - 'build-native.ps1'
       - 'package-core.ps1'
@@ -32,6 +33,8 @@ on:
       - 'Cargo.*'
       - 'nightly/Cargo.*'
       - 'nightly/rust-toolchain.toml'
+      - 'rust-toolchain.toml'
+      - 'custom/rust-toolchain.toml'
       - 'custom/Cargo.*'
 
 permissions:

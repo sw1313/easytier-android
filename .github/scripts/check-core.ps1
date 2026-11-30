@@ -28,11 +28,11 @@ if ($LASTEXITCODE) { throw 'Cannot read the current published catalog' }
 $envelope = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($remote.content)) | ConvertFrom-Json
 $catalog = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($envelope.payload)) | ConvertFrom-Json
 $current = $catalog.releases[0]
-if ($Channel -eq 'nightly' -and $current.rustToolchain) {
+if ($current.rustToolchain) {
     if ($current.rustToolchain -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid published Rust version' }
     "previous_rust=$($current.rustToolchain)" >> $env:GITHUB_OUTPUT
 }
-if ($Channel -eq 'nightly' -and $current.adapterRevision -eq $revision) {
+if ($current.adapterRevision -eq $revision) {
     "previous_version=$($current.version)" >> $env:GITHUB_OUTPUT
 }
 $needed = $env:FORCE_CORE -eq 'true' -or $current.upstreamCommit -ne $commit -or $current.adapterRevision -ne $revision

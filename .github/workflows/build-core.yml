@@ -42,120 +42,30 @@ permissions:
   contents: read
 
 jobs:
-  matrix:
+  channels:
     runs-on: ubuntu-latest
     outputs:
-      include: ${{ steps.matrix.outputs.include }}
+      values: ${{ steps.channels.outputs.values }}
     steps:
-      - id: matrix
+      - id: channels
         shell: pwsh
         env:
-          CHANNEL: ${{ inputs.channel || 'custom' }}
-          ARCHITECTURE: ${{ inputs.architecture || 'all' }}
+          CHANNEL: ${{ inputs.channel }}
         run: |
           $channels = if ($env:CHANNEL -eq 'all') { @('stable', 'nightly', 'custom') } else { @($env:CHANNEL) }
-          $architectures = if ($env:ARCHITECTURE -eq 'all') { @('aarch64', 'armv7', 'x86_64') } else { @($env:ARCHITECTURE) }
-          $matrix = foreach ($channel in $channels) {
-            foreach ($architecture in $architectures) {
-              $workspace = if ($channel -eq 'stable') { '.' } else { $channel }
-              @{ channel = $channel; architecture = $architecture; workspace = $workspace }
-            }
-          }
-          'include=' + (ConvertTo-Json -InputObject @($matrix) -Compress) >> $env:GITHUB_OUTPUT
-
-  nightly-lock:
-    if: inputs.channel == 'nightly' || inputs.channel == 'all'
-    runs-on: windows-latest
-    outputs:
-      commit: ${{ steps.resolve.outputs.commit }}
-      sha256: ${{ steps.resolve.outputs.sha256 }}
-      toolchain: ${{ steps.resolve.outputs.toolchain }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Resolve Nightly Android dependencies
-        id: resolve
-        shell: pwsh
-        env:
-          CORE_UPSTREAM_REF: ${{ inputs.upstream_ref }}
-          PREVIOUS_VERSION: ${{ inputs.previous_version }}
-          PREVIOUS_RUST: ${{ inputs.previous_rust }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          . ./.github/scripts/core-source.ps1
-          git submodule update --init --recursive -- nightly/core
-          if ($LASTEXITCODE) { throw 'Nightly submodule checkout failed' }
-          $commit = Set-CoreSource nightly/core $env:CORE_UPSTREAM_REF
-          $arguments = @()
-          if ($env:PREVIOUS_VERSION) { $arguments += '--previous-version', $env:PREVIOUS_VERSION }
-          if ($env:PREVIOUS_RUST) { $arguments += '--previous-rust', $env:PREVIOUS_RUST }
-          python .github/scripts/resolve-nightly-lock.py @arguments
-          if ($LASTEXITCODE) { throw 'Nightly dependency resolution failed' }
-          "commit=$commit" >> $env:GITHUB_OUTPUT
-          "sha256=$((Get-FileHash nightly/Cargo.lock -Algorithm SHA256).Hash)" >> $env:GITHUB_OUTPUT
-      - uses: actions/upload-artifact@v4
-        with:
-          name: nightly-dependency-lock-${{ steps.resolve.outputs.sha256 }}
-          path: nightly/Cargo.lock
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 3
+          'values=' + (ConvertTo-Json -InputObject @($channels) -Compress) >> $env:GITHUB_OUTPUT
 
   build:
-    needs: [matrix, nightly-lock]
-    if: ${{ !cancelled() && needs.matrix.result == 'success' && (inputs.channel != 'nightly' || needs.nightly-lock.result == 'success') }}
-    runs-on: windows-latest
-    timeout-minutes: 120
+    needs: channels
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.matrix.outputs.include) }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          persist-credentials: false
-      - name: Use prepared Nightly dependency lock
-        if: matrix.channel == 'nightly'
-        uses: actions/download-artifact@v4
-        with:
-          name: nightly-dependency-lock-${{ needs.nightly-lock.outputs.sha256 }}
-          path: nightly
-      - name: Install exact Rust toolchain and Android targets
-        shell: pwsh
-        env:
-          COMPILER: ${{ matrix.channel == 'nightly' && needs.nightly-lock.outputs.toolchain || '1.95.0' }}
-        run: rustup toolchain install $env:COMPILER --profile minimal --no-self-update --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Install Android NDK
-        shell: pwsh
-        run: |
-          & "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" 'ndk;29.0.14206865'
-          if ($LASTEXITCODE) { throw 'Android NDK installation failed' }
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ${{ matrix.workspace }} -> target
-          key: ${{ matrix.channel }}-${{ matrix.architecture }}-ndk29-workspace-v1${{ matrix.channel == 'nightly' && format('-rust{0}', needs.nightly-lock.outputs.toolchain) || '' }}
-          cache-on-failure: true
-          cache-workspace-crates: true
-      - name: Compile and inspect JNI library
-        shell: pwsh
-        env:
-          CARGO_BUILD_JOBS: '2'
-          CORE_CHANNEL: ${{ matrix.channel }}
-          CORE_ARCHITECTURE: ${{ matrix.architecture }}
-          CORE_UPSTREAM_REF: ${{ matrix.channel == 'nightly' && needs.nightly-lock.outputs.commit || inputs.upstream_ref }}
-          NIGHTLY_LOCK_SHA256: ${{ needs.nightly-lock.outputs.sha256 }}
-          NIGHTLY_RUST_TOOLCHAIN: ${{ needs.nightly-lock.outputs.toolchain }}
-          EASYTIER_ADAPTER_BUILD: ${{ inputs.adapter_build }}
-        run: ./.github/scripts/build-core.ps1 -Channel $env:CORE_CHANNEL -Architecture $env:CORE_ARCHITECTURE -UpstreamRef $env:CORE_UPSTREAM_REF
-      - uses: actions/upload-artifact@v4
-        with:
-          name: jni-${{ matrix.channel }}-${{ matrix.architecture }}
-          path: ci-artifacts/${{ matrix.channel }}/${{ matrix.architecture }}/
-          if-no-files-found: error
-          retention-days: 3
+        channel: ${{ fromJSON(needs.channels.outputs.values) }}
+    uses: ./.github/workflows/build-core-channel.yml
+    with:
+      channel: ${{ matrix.channel }}
+      architecture: ${{ inputs.architecture }}
+      upstream_ref: ${{ inputs.upstream_ref }}
+      adapter_build: ${{ inputs.adapter_build }}
+      previous_version: ${{ inputs.previous_version }}
+      previous_rust: ${{ inputs.previous_rust }}

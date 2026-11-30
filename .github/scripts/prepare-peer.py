@@ -7,6 +7,31 @@ import zipfile
 import re
 from pathlib import Path
 
+
+def build_custom_peer(commit, directory):
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("Invalid Custom source commit")
+    source = Path("custom/core")
+    subprocess.run(["git", "submodule", "update", "--init", "--", str(source)], check=True, stdout=sys.stderr)
+    subprocess.run(["git", "-C", source, "fetch", "--depth=1", "origin", commit], check=True, stdout=sys.stderr)
+    subprocess.run(["git", "-C", source, "checkout", "--detach", "FETCH_HEAD"], check=True, stdout=sys.stderr)
+    if subprocess.check_output(["git", "-C", source, "rev-parse", "HEAD"], text=True).strip() != commit:
+        raise RuntimeError("Reference peer checkout differs from the tested upstream commit")
+    subprocess.run(["git", "-C", source, "submodule", "update", "--init", "--recursive"], check=True, stdout=sys.stderr)
+    info = json.loads(Path("app/src/main/jniLibs/x86_64/build-info.json").read_text(encoding="utf-8-sig"))
+    compiler = info["rustToolchain"]
+    if info["upstreamCommit"] != commit or not re.fullmatch(r"\d+\.\d+\.\d+", compiler):
+        raise RuntimeError("Invalid Custom JNI build metadata")
+    subprocess.run(["rustup", "toolchain", "install", compiler, "--profile", "minimal", "--no-self-update"],
+                   check=True, stdout=sys.stderr)
+    target = directory / "target"
+    subprocess.run(["cargo", "+" + compiler, "build", "--locked", "--manifest-path", source / "Cargo.toml",
+                    "-p", "easytier", "--bin", "easytier-core", "--target-dir", target,
+                    "--config", "profile.dev.debug=0", "--config", "profile.dev.incremental=false"],
+                   check=True, stdout=sys.stderr)
+    return target / "debug/easytier-core"
+
+
 channel, reference, commit = sys.argv[1:]
 directory = Path(".ci-peer").resolve()
 directory.mkdir(exist_ok=True)
@@ -14,7 +39,11 @@ download = directory / "upstream.archive"
 if channel == "custom":
     repository = "repos/225284228a-droid/EasyTier-Custom"
     metadata = json.loads(subprocess.check_output(["gh", "api", f"{repository}/actions/runs/{reference}/artifacts"]))
-    artifact = next(item for item in metadata["artifacts"] if item["name"] == "easytier-linux-x86_64.tar.gz" and not item["expired"])
+    artifact = next((item for item in metadata["artifacts"] if item["name"] == "easytier-linux-x86_64.tar.gz" and not item["expired"]), None)
+    if artifact is None:
+        print(f"Custom reference artifact unavailable, building {commit}", file=sys.stderr)
+        print(build_custom_peer(commit, directory))
+        sys.exit(0)
     with download.open("wb") as output:
         subprocess.run(["gh", "api", f"{repository}/actions/artifacts/{artifact['id']}/zip"], stdout=output, check=True)
 else:
