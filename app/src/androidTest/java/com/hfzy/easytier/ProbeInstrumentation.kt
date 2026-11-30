@@ -22,8 +22,10 @@ class ProbeInstrumentation : Instrumentation() {
         return android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptors[0]).bufferedReader().use { reader ->
             android.os.ParcelFileDescriptor.AutoCloseOutputStream(descriptors[1]).use { writer ->
                 writer.write(input.toByteArray(Charsets.UTF_8))
+                writer.flush()
+                // Keep netcat's send side open until the peer returns its response.
+                reader.readText()
             }
-            reader.readText()
         }
     }
 
