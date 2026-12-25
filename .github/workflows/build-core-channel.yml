@@ -37,6 +37,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Test dependency conflict recovery
+        run: python -m unittest discover -s .github/scripts -p "test_*.py"
       - name: Resolve Android toolchain and dependencies
         id: resolve
         shell: pwsh

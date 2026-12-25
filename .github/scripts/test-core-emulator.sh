@@ -4,6 +4,7 @@ serial=emulator-5554
 report_failure() {
   local status=$?
   if [ "$status" -ne 0 ]; then
+    adb -s "$serial" logcat -d -t 500 || true
     adb -s "$serial" logcat -d -b crash -t 250 || true
     adb -s "$serial" shell dumpsys activity exit-info com.hfzy.easytier || true
   fi

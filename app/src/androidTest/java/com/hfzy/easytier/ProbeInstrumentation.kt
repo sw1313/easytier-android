@@ -36,7 +36,7 @@ class ProbeInstrumentation : Instrumentation() {
                 val version = NativeCore.request("version")
                 val channel = arguments.getString("ciChannel", "custom")
                 check(version.getInt("api") == 1 && version.optBoolean("custom") == (channel == "custom"))
-                check(version.optBoolean("socket_protection") == (channel != "stable"))
+                check(version.optBoolean("socket_protection")) { "Updated $channel core must support Android socket protection: $version" }
                 check(version.getInt("adapter_build") == arguments.getString("expectedBuild")!!.toInt())
                 check(version.getString("upstream_commit") == arguments.getString("expectedCommit"))
                 results.putString("result", "PASS $channel JNI API / socket protection capability / exact upstream source / adapter build")
@@ -46,6 +46,9 @@ class ProbeInstrumentation : Instrumentation() {
             if (arguments.getString("exitUpdate") == "true") {
                 val socketProtection = NativeCore.request("version").optBoolean("socket_protection")
                 check(socketProtection || arguments.getString("ciChannel") == "stable")
+                if (arguments.getString("exitEmulator") == "true") {
+                    check(socketProtection) { "Updated core must protect sockets while routing application traffic through the VPN" }
+                }
                 ProfileStore(context).load()
                 val profile = if (arguments.getString("exitEmulator") == "true") {
                     val channel = CoreChannel.entries.first { it.id == arguments.getString("ciChannel", "custom") }
@@ -90,7 +93,7 @@ class ProbeInstrumentation : Instrumentation() {
                 var exitIp = ""
                 repeat(checkCount) {
                     if (arguments.getString("exitEmulator") == "true") {
-                        // Stable excludes the application UID from the VPN. Probe as the shell UID.
+                        // Also verify forwarding from a separate UID through the VPN.
                         val command = "env CLASSPATH=${this.context.packageCodePath} /system/bin/app_process / com.hfzy.easytier.ExitHttpProbe"
                         val output = uiAutomation.executeShellCommand(command)
                         val response = android.os.ParcelFileDescriptor.AutoCloseInputStream(output).bufferedReader().use { it.readText() }
@@ -671,6 +674,7 @@ class ProbeInstrumentation : Instrumentation() {
             results.putString("result", "PASS native / config roundtrip / private metadata / persistence / peer / remote RPC / CIDR / signed core")
             finish(Activity.RESULT_OK, results)
         } catch (error: Throwable) {
+            android.util.Log.e("CoreProbe", "Instrumentation probe failed", error)
             runCatching { NativeCore.request("stop") }
             results.putString("result", "FAIL ${error.javaClass.simpleName}: ${error.message}")
             finish(Activity.RESULT_CANCELED, results)

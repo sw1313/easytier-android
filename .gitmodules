@@ -7,3 +7,6 @@
 [submodule "custom/core"]
 	path = custom/core
 	url = https://github.com/225284228a-droid/EasyTier-Custom.git
+[submodule "stable/core"]
+	path = stable/core
+	url = https://github.com/EasyTier/EasyTier.git

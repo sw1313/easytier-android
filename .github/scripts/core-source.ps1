@@ -1,5 +1,4 @@
 function Get-CoreWorkspace([string]$Channel) {
-    if ($Channel -eq 'stable') { return '.' }
     return $Channel
 }
 
@@ -22,7 +21,7 @@ function Set-CoreSource([string]$Source, [string]$UpstreamRef) {
 
 function Get-CoreAdapterRevision([string]$Channel, [string]$Commit = 'HEAD') {
     $paths = switch ($Channel) {
-        stable { @('native', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml') }
+        stable { @('stable/native', 'stable/Cargo.toml', 'stable/Cargo.lock', 'stable/rust-toolchain.toml', 'nightly/native') }
         nightly { @('nightly/native', 'nightly/Cargo.toml', 'nightly/Cargo.lock', 'nightly/rust-toolchain.toml') }
         custom { @('nightly/native', 'custom/native', 'custom/Cargo.toml', 'custom/Cargo.lock', 'custom/rust-toolchain.toml') }
         default { throw 'Unknown core channel' }

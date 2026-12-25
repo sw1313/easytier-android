@@ -2,7 +2,7 @@ param([ValidateSet('stable', 'nightly', 'custom')][string]$Channel = 'custom')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/core-source.ps1"
 $workspace = Get-CoreWorkspace $Channel
-$core = if ($Channel -eq 'stable') { 'core' } else { "$Channel/core" }
+$core = "$workspace/core"
 $adapterBuild = [int]$env:ADAPTER_BUILD
 if ($adapterBuild -lt 1) { throw 'Invalid adapter build' }
 if ($env:CORE_COMMIT -notmatch '^[0-9a-f]{40}$' -or $env:ADAPTER_REVISION -notmatch '^[0-9a-f]{64}$') {
@@ -91,9 +91,7 @@ try {
     python3 .github/scripts/archive-source.py $source "easytier-android-$version/"
     if ($LASTEXITCODE) { throw 'Corresponding source archive failed' }
     $notes = "dist/core-$version.md"
-    $routingNote = if ($Channel -eq 'stable') {
-        'Stable 2.6.4 uses application UID bypass. VPN exit forwarding is tested separately, and application update requests use the underlying network.'
-    } else { 'Application update requests follow the selected VPN exit through Android socket protection.' }
+    $routingNote = 'Application update requests follow the selected VPN exit through Android socket protection.'
     @"
 # $Channel Android JNI $version
 

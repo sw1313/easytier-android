@@ -25,7 +25,9 @@ git submodule update --init --recursive
 
 `core` 固定在官方 EasyTier v2.6.4。Rust JNI 代码位于 `native`，Android 应用位于 `app`。
 
-Nightly 使用独立的 `nightly/core` 官方子模块，固定在 `2abb1676b475947e46c527b57acc5f296cb48482`。对应的 API 1 JNI 适配位于 `nightly/native`，有独立的 Cargo 锁文件。
+APK 捆绑的 2.6.4 核心与在线稳定通道分开构建。稳定通道使用独立的 `stable/core` 官方子模块，固定在 v2.7.2（`2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c`），并通过 `stable/native` 复用现代 API 1 JNI 适配；不会覆盖捆绑核心的版本声明和旧适配源码。
+
+Nightly 使用独立的 `nightly/core` 官方子模块，固定在 `12e4fd7d34a5d0c6c2ba15efcc0672fc576f044c`。对应的 API 1 JNI 适配位于 `nightly/native`，有独立的 Cargo 锁文件。
 
 ## 编译
 
@@ -58,6 +60,12 @@ rustup target add --toolchain 1.95.0 aarch64-linux-android armv7-linux-androidea
 
 构建脚本会为原生动态库设置 16 KB 页对齐，并重映射编译路径。生成的 JNI 动态库放在 `app/src/main/jniLibs`。
 
+在线稳定通道通过显式工作区选择，与默认的 APK 捆绑核心构建区分。
+
+```powershell
+./build-native.ps1 -Channel stable -Workspace stable -Architecture aarch64
+```
+
 Nightly 构建通过 `-Channel nightly` 选择，产物放在 `dist/nightly-libs/<ABI>`。
 
 ```powershell
@@ -66,7 +74,7 @@ Nightly 构建通过 `-Channel nightly` 选择，产物放在 `dist/nightly-libs
 ./build-native.ps1 -Channel nightly -Architecture x86_64
 ```
 
-Custom 使用 `custom/core` 子模块，固定在 `7a4b2b105b3da373ce24ebb629c04be767fcab7b`。`custom/native` 复用 `nightly/native/src`，通过 `custom` feature 适配 Custom 接口，并使用独立锁文件。构建产物放在 `dist/custom-libs/<ABI>`。
+Custom 使用 `custom/core` 子模块，固定在 `d1f72abd05a00b2f2647e380beba832606d592ba`。`custom/native` 复用 `nightly/native/src`，通过 `custom` feature 适配 Custom 接口，并使用独立锁文件。构建产物放在 `dist/custom-libs/<ABI>`。
 
 ```powershell
 ./build-native.ps1 -Channel custom -Architecture aarch64

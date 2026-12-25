@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["native"]
-exclude = ["core", "nightly", "custom"]
+exclude = ["core", "stable", "nightly", "custom"]
 
 [workspace.package]
 edition = "2024"
