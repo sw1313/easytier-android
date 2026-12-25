@@ -24,8 +24,11 @@ def restore_published_lock(workspace, channel, version):
             '--dir', directory,
         ], check=True)
         with zipfile.ZipFile(Path(directory) / archive_name) as archive:
-            prefix = '' if channel == 'stable' else channel + '/'
-            data = archive.read(f'easytier-android-{version}/{prefix}Cargo.lock')
+            path = f'easytier-android-{version}/{channel}/Cargo.lock'
+            # Stable update workspaces were previously stored at the archive root.
+            if channel == 'stable' and path not in archive.namelist():
+                path = f'easytier-android-{version}/Cargo.lock'
+            data = archive.read(path)
     (workspace / 'Cargo.lock').write_bytes(data)
     print(f'Using tested Android dependency lock from {version}', flush=True)
 
@@ -80,6 +83,24 @@ def android_rust_requirement(workspace, compiler):
                 if p['rust_version'] and (p['name'], 'v' + p['version']) in used), default=version(compiler))
 
 
+def conflicting_locked_spec(message, locked, attempted):
+    conflict = re.search(r'error: failed to select a version for `([\w-]+)`', message)
+    selected = re.search(r'previously selected package `([\w-]+) v([^\s`]+)`', message)
+    if not (conflict and selected and conflict[1] == selected[1]):
+        return None
+    candidates = [selected.groups()]
+    # Cargo can select a newly required version while a transitive dependency
+    # remains locked to an older one. Unlock that named, explicitly locked
+    # version rather than retrying the already-unlocked newly selected version.
+    candidates.extend((conflict[1], value) for value in
+                      re.findall(r'\(locked to ([^\s)]+)\)', message))
+    for name, value in candidates:
+        spec = f'{name}@{value}'
+        if (name, value) in locked and spec not in attempted:
+            return spec
+    return None
+
+
 def resolve(workspace, compiler):
     lock = workspace / 'Cargo.lock'
     packages = tomllib.loads(lock.read_text(encoding='utf-8'))['package']
@@ -97,12 +118,8 @@ def resolve(workspace, compiler):
             return
 
         # Only unlock an existing package identified by Cargo's version conflict.
-        conflict = re.search(r'error: failed to select a version for `([\w-]+)`', result.stdout)
-        selected = re.search(r'previously selected package `([\w-]+) v([^\s`]+)`', result.stdout)
-        if not (conflict and selected and conflict[1] == selected[1] and selected.groups() in locked):
-            raise SystemExit(result.returncode)
-        spec = f'{selected[1]}@{selected[2]}'
-        if spec in updates:
+        spec = conflicting_locked_spec(result.stdout, locked, updates)
+        if spec is None:
             raise SystemExit(result.returncode)
         updates.append(spec)
         print('Retrying Cargo resolution with targeted updates:', ', '.join(updates), flush=True)
@@ -116,7 +133,7 @@ if __name__ == '__main__':
     parser.add_argument('--previous-rust')
     args = parser.parse_args()
     if args.workspace is None:
-        args.workspace = Path('.' if args.channel == 'stable' else args.channel)
+        args.workspace = Path(args.channel)
     if args.previous_version:
         restore_published_lock(args.workspace, args.channel, args.previous_version)
     required = max(map(version, source_requirements(args.workspace)))

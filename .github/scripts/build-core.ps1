@@ -5,10 +5,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/core-source.ps1"
-$source = if ($Channel -eq 'stable') { 'core' } else { "$Channel/core" }
+$workspace = Get-CoreWorkspace $Channel
+$source = "$workspace/core"
 $commit = Set-CoreSource $source $UpstreamRef
 $env:EASYTIER_UPSTREAM_COMMIT = $commit
-$workspace = Get-CoreWorkspace $Channel
 if ($env:CORE_RUST_TOOLCHAIN) {
     if ($env:CORE_RUST_TOOLCHAIN -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid Rust toolchain' }
     $env:RUSTUP_TOOLCHAIN = $env:CORE_RUST_TOOLCHAIN
@@ -20,7 +20,7 @@ try {
     $rustVersion = $Matches[1]
     if ($env:CORE_RUST_TOOLCHAIN -and $rustVersion -ne $env:CORE_RUST_TOOLCHAIN) { throw 'Rust compiler mismatch' }
 } finally { Pop-Location }
-& ./build-native.ps1 -Channel $Channel -Architecture $Architecture
+& ./build-native.ps1 -Channel $Channel -Architecture $Architecture -Workspace $workspace
 if ($env:CORE_LOCK_SHA256 -and (Get-FileHash "$workspace/Cargo.lock" -Algorithm SHA256).Hash -ne $env:CORE_LOCK_SHA256) {
     throw "$Channel build changed the prepared dependency lock"
 }

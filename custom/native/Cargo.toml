@@ -11,6 +11,7 @@ path = "../../nightly/native/src/lib.rs"
 [features]
 default = ["custom"]
 custom = []
+stable = []
 
 [dependencies]
 easytier = { path = "../core/easytier" }

@@ -3,6 +3,8 @@
 local.properties
 **/build/
 target/
+__pycache__/
+.ci-peer/
 .build-tools/
 dist/
 **/jniLibs/

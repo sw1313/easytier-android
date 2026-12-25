@@ -14,10 +14,12 @@ static OPERATIONS: Mutex<()> = Mutex::new(());
 static ACTIVE: Mutex<Option<uuid::Uuid>> = Mutex::new(None);
 static CLOUD: Mutex<Option<easytier::web_client::WebClient>> = Mutex::new(None);
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-#[cfg(feature = "custom")]
-const DEFAULT_UPSTREAM_COMMIT: &str = "7a4b2b105b3da373ce24ebb629c04be767fcab7b";
-#[cfg(not(feature = "custom"))]
-const DEFAULT_UPSTREAM_COMMIT: &str = "2abb1676b475947e46c527b57acc5f296cb48482";
+#[cfg(feature = "stable")]
+const DEFAULT_UPSTREAM_COMMIT: &str = "2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c";
+#[cfg(all(feature = "custom", not(feature = "stable")))]
+const DEFAULT_UPSTREAM_COMMIT: &str = "d1f72abd05a00b2f2647e380beba832606d592ba";
+#[cfg(all(not(feature = "custom"), not(feature = "stable")))]
+const DEFAULT_UPSTREAM_COMMIT: &str = "12e4fd7d34a5d0c6c2ba15efcc0672fc576f044c";
 const UPSTREAM_COMMIT: &str = match option_env!("EASYTIER_UPSTREAM_COMMIT") {
     Some(commit) => commit,
     None => DEFAULT_UPSTREAM_COMMIT,
@@ -105,8 +107,11 @@ fn metadata(cfg: &TomlConfigLoader) -> Value {
 
 fn dispatch(method: &str, payload: &str) -> anyhow::Result<Value> {
     if method == "version" {
+        let default_build = if cfg!(feature = "stable") { 4 } else if cfg!(feature = "custom") { 6 } else { 5 };
+        let build = option_env!("EASYTIER_ADAPTER_BUILD")
+            .and_then(|value| value.parse::<u32>().ok()).unwrap_or(default_build);
         return Ok(json!({"core": easytier::VERSION, "api": 1,
-            "adapter_build": if cfg!(feature = "custom") { 6 } else { 5 },
+            "adapter_build": build,
             "upstream_commit": UPSTREAM_COMMIT, "portal_clients": true,
             "custom": cfg!(feature = "custom"), "socket_protection": true}));
     }

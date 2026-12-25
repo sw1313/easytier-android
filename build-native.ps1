@@ -1,9 +1,13 @@
 param(
     [ValidateSet('aarch64', 'armv7', 'x86_64')][string]$Architecture = 'aarch64',
-    [ValidateSet('stable', 'nightly', 'custom')][string]$Channel = 'stable'
+    [ValidateSet('stable', 'nightly', 'custom')][string]$Channel = 'stable',
+    [string]$Workspace = ''
 )
 $ErrorActionPreference = 'Stop'
-$buildRoot = if ($Channel -eq 'stable') { $PSScriptRoot } else { Join-Path $PSScriptRoot $Channel }
+if ($Workspace -and $Workspace -ne $Channel) { throw 'Workspace must match the requested core channel' }
+# The APK's pinned 2.6.4 core remains in the root workspace. Core-update CI
+# explicitly selects stable/ for the modern official stable adapter.
+$buildRoot = if ($Workspace) { Join-Path $PSScriptRoot $Workspace } elseif ($Channel -eq 'stable') { $PSScriptRoot } else { Join-Path $PSScriptRoot $Channel }
 $env:PATH = "$env:USERPROFILE\.cargo\bin;" + $env:PATH
 $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA 'Android/Sdk' }
 $ndkBin = Join-Path $sdk 'ndk/29.0.14206865/toolchains/llvm/prebuilt/windows-x86_64/bin'
